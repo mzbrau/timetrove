@@ -288,7 +288,7 @@ export function JiraPanel({ active }: Props) {
           )}
 
           {view === "list" ? (
-            <>
+            <div className="jira-list-layout">
               <div className="jira-table-wrap">
                 <table className="jira-table">
                   <thead>
@@ -484,7 +484,7 @@ export function JiraPanel({ active }: Props) {
                   </div>
                 </section>
               </div>
-            </>
+            </div>
           ) : (
             <JiraBoard
               issues={filteredIssues}

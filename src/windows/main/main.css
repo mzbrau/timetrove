@@ -1452,12 +1452,22 @@
 
 /* —— Jira dashboard —— */
 .jira-panel {
+  --jira-row-height: 44px;
+  --jira-thead-height: 36px;
   display: flex;
   flex-direction: column;
   gap: var(--s4);
   min-height: 0;
   flex: 1;
-  overflow: auto;
+  overflow: hidden;
+}
+
+.jira-list-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  flex: 1;
+  min-height: 0;
 }
 
 .jira-toolbar {
@@ -1582,6 +1592,10 @@
   display: grid;
   grid-template-columns: 1.4fr 1fr;
   gap: var(--s4);
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  align-content: start;
 }
 
 @media (max-width: 900px) {
@@ -1639,6 +1653,11 @@
 }
 
 .jira-table-wrap {
+  flex: 1 1 0;
+  min-height: min(
+    100%,
+    calc(var(--jira-thead-height) + 5 * var(--jira-row-height))
+  );
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -1648,6 +1667,13 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 0.9rem;
+}
+
+.jira-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
 }
 
 .jira-table th,
@@ -1732,9 +1758,10 @@
   display: flex;
   gap: var(--s3);
   align-items: stretch;
-  overflow-x: auto;
+  overflow: auto;
   padding-bottom: var(--s2);
-  min-height: 320px;
+  flex: 1;
+  min-height: 0;
 }
 
 .jira-lane {
