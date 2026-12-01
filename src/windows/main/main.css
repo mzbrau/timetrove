@@ -1929,39 +1929,6 @@ button.linkish:disabled {
   font-size: 12px;
 }
 
-.github-section {
-  margin: 0;
-}
-
-.github-section-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s2);
-  margin: 0 0 var(--s2);
-  font-size: 0.95rem;
-  font-weight: 600;
-  cursor: pointer;
-  list-style: none;
-}
-
-.github-section-summary::-webkit-details-marker {
-  display: none;
-}
-
-.github-count {
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.github-needs-count {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--accent);
-}
-
 .github-empty {
   margin: 0;
   padding: var(--s3);
@@ -1977,39 +1944,279 @@ button.linkish:disabled {
   gap: var(--s2);
 }
 
-.gh-pr-card,
-.gh-commit-row {
-  appearance: none;
-  -webkit-appearance: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  text-align: left;
-  font: inherit;
-  color: inherit;
-  background: var(--bg-elevated);
+.gh-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s2);
+}
+
+.gh-stat {
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  background: var(--bg-elevated);
+}
+
+.gh-stat-n {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.gh-stat-l {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.gh-stat-hot {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg-elevated));
+}
+
+.gh-stat-hot .gh-stat-n {
+  color: var(--accent);
+}
+
+.gh-board {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s3);
+  align-items: start;
+}
+
+.gh-lane {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
   overflow: hidden;
-  transition: border-color 0.15s ease, transform 0.12s ease;
+  min-width: 0;
 }
 
-.gh-commit-row {
-  flex-direction: row;
+.gh-lane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 55%, var(--bg-elevated));
+}
+
+.gh-lane-head h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gh-lane-needs .gh-lane-head {
+  border-bottom-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+
+.gh-lane-needs .gh-lane-head h3 {
+  color: var(--accent);
+}
+
+.gh-lane-empty {
+  margin: 0;
+  padding: var(--s3);
+  font-size: 12px;
+}
+
+.gh-lane-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.gh-lane-row {
+  display: grid;
+  grid-template-columns: 3px minmax(0, 1fr) auto;
+  gap: 0 8px;
+  align-items: start;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
   cursor: pointer;
+  outline: none;
 }
 
-.gh-pr-card:hover,
-.gh-commit-row:hover {
-  border-color: var(--gh-accent, var(--accent));
+.gh-lane-row:last-child {
+  border-bottom: none;
 }
 
-.gh-pr-needs {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+.gh-lane-row:hover,
+.gh-lane-row:focus-visible {
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+}
+
+.gh-lane-row-selected {
+  background: var(--accent-soft);
+}
+
+.gh-lane-row-needs:not(.gh-lane-row-selected) {
+  background: color-mix(in srgb, var(--accent-soft) 28%, transparent);
+}
+
+.gh-lane-accent {
+  align-self: stretch;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--gh-accent, var(--accent));
+  margin: 2px 0;
+}
+
+.gh-lane-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gh-lane-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gh-lane-title {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gh-lane-title:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.gh-lane-num {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+
+.gh-lane-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.gh-lane-signals {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  padding-top: 1px;
+}
+
+.gh-role-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.gh-role-mine {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.gh-role-review {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: var(--accent-soft);
+}
+
+.gh-why-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.gh-why-block {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
+}
+
+.gh-why-wait {
+  background: color-mix(in srgb, var(--goal-met) 16%, transparent);
+  color: var(--goal-met);
+  border-color: color-mix(in srgb, var(--goal-met) 28%, transparent);
+}
+
+.gh-why-action {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.gh-sig {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.gh-sig::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+
+.gh-sig-ok {
+  color: #5fad7a;
+}
+
+.gh-sig-warn {
+  color: var(--goal-met);
+}
+
+.gh-sig-bad {
+  color: var(--danger);
+}
+
+.gh-sig-action {
+  color: var(--accent);
+}
+
+.gh-sig-mute {
+  color: var(--muted);
 }
 
 .gh-pr-dimmed {
@@ -2030,64 +2237,6 @@ button.linkish:disabled {
   color: var(--muted);
   background: color-mix(in srgb, var(--muted) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--muted) 28%, var(--line));
-}
-
-.gh-pr-row-inner {
-  display: flex;
-  gap: 0;
-  width: 100%;
-  min-width: 0;
-}
-
-.gh-pr-header {
-  appearance: none;
-  -webkit-appearance: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  text-align: left;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-  background: transparent;
-  border: none;
-}
-
-.gh-pr-chevron {
-  flex-shrink: 0;
-  width: 1em;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.gh-pr-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 4px;
-  margin-top: 2px;
-}
-
-.gh-pr-open,
-.gh-pr-triage {
-  font-size: 12px;
-  padding: 2px 8px;
-}
-
-.gh-pr-triage-active {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--muted) 18%, transparent);
-  border-color: color-mix(in srgb, var(--muted) 40%, var(--line));
-}
-
-.gh-pr-triage-error {
-  margin: 4px 0 0;
-  text-align: right;
-  font-size: 12px;
 }
 
 .gh-pr-note-strip {
@@ -2117,19 +2266,134 @@ button.linkish:disabled {
   padding: 1px 6px;
 }
 
-.gh-pr-detail {
+.gh-focus-detail {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: var(--s3);
-  padding: 0 var(--s3) var(--s3);
+  min-width: 0;
+}
+
+.gh-focus-head {
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.gh-focus-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.gh-focus-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.gh-focus-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.gh-pr-triage-active {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--muted) 18%, transparent);
+  border-color: color-mix(in srgb, var(--muted) 40%, var(--line));
+}
+
+.gh-focus-status-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+
+.gh-focus-status-cell {
+  padding: 8px 10px;
+  border-right: 1px solid var(--line);
+  min-width: 0;
+}
+
+.gh-focus-status-cell:last-child {
+  border-right: none;
+}
+
+.gh-focus-status-k {
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.gh-focus-status-v {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gh-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+
+.gh-dot-ok {
+  background: #5fad7a;
+}
+
+.gh-dot-warn {
+  background: var(--goal-met);
+}
+
+.gh-dot-bad {
+  background: var(--danger);
+}
+
+.gh-dot-action {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.gh-dot-mute {
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+
+.gh-focus-body {
+  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s4);
+}
+
+.gh-focus-note {
+  grid-column: 1 / -1;
   border-top: 1px solid var(--line);
-  margin-left: 5px;
+  padding-top: 10px;
 }
 
 .gh-detail-section {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .gh-detail-heading {
@@ -2273,41 +2537,88 @@ button.linkish:disabled {
   gap: var(--s2);
 }
 
+.gh-commits {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.gh-commits > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.gh-commits > summary::-webkit-details-marker {
+  display: none;
+}
+
+.gh-commits[open] > summary {
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.gh-commits .github-list,
+.gh-commits .github-empty {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.gh-commits .github-list {
+  padding: var(--s2);
+}
+
+.gh-commit-row {
+  appearance: none;
+  -webkit-appearance: none;
+  display: flex;
+  flex-direction: row;
+  gap: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.gh-commit-row:hover {
+  border-color: var(--gh-accent, var(--accent));
+}
+
 .gh-pr-accent {
   flex: 0 0 5px;
   background: var(--gh-accent, var(--accent));
 }
 
-.gh-pr-main,
 .gh-commit-main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: var(--s3);
+  gap: 4px;
+  padding: var(--s2) var(--s3);
 }
 
-.gh-pr-title-row {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s2);
-  min-width: 0;
-}
-
-.gh-pr-title,
 .gh-commit-msg {
-  flex: 1;
-  min-width: 0;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.gh-pr-num {
-  flex-shrink: 0;
-  font-size: 12px;
 }
 
 .gh-pr-meta {
@@ -2320,23 +2631,6 @@ button.linkish:disabled {
 
 .gh-repo {
   font-weight: 600;
-}
-
-.gh-badge-needs {
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--bg);
-  background: var(--accent);
-}
-
-.gh-pr-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 
 .gh-pill {
@@ -2378,4 +2672,30 @@ button.linkish:disabled {
 
 [data-theme="dark"] .gh-pill-warn {
   color: #fbbf24;
+}
+
+@media (max-width: 860px) {
+  .gh-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gh-board {
+    grid-template-columns: 1fr;
+  }
+
+  .gh-focus-status-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gh-focus-status-cell:nth-child(2n) {
+    border-right: none;
+  }
+
+  .gh-focus-status-cell:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .gh-focus-body {
+    grid-template-columns: 1fr;
+  }
 }
