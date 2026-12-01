@@ -1,5 +1,13 @@
+import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useState } from "react";
+import { CheckMenuItem, Menu, MenuItem } from "@tauri-apps/api/menu";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { api } from "../../shared/api";
 import type {
   GithubActivityDigest,
@@ -15,6 +23,15 @@ import type {
   GithubPrTriage,
   GithubPrTriageStatus,
 } from "../../shared/types";
+import {
+  attentionWhy,
+  isAuthored,
+  partitionLanes,
+  prKey,
+  waitingWhy,
+  yourActionLabel,
+  yourActionSigClass,
+} from "./githubLanes";
 
 const REPO_PALETTE = [
   "#E4572E",
@@ -44,7 +61,7 @@ function repoAccent(repo: string): string {
 }
 
 function noteKey(repo: string, number: number): string {
-  return `${repo}#${number}`;
+  return prKey(repo, number);
 }
 
 function fmtWhen(iso: string | null | undefined): string {
@@ -79,6 +96,36 @@ function checkLabel(status: string): string {
       return "Checks pending";
     default:
       return status ? status.replace(/_/g, " ") : "No checks";
+  }
+}
+
+function checkShortLabel(status: string): string {
+  switch (status.toUpperCase()) {
+    case "SUCCESS":
+      return "Checks";
+    case "FAILURE":
+    case "ERROR":
+      return "Checks fail";
+    case "PENDING":
+    case "EXPECTED":
+      return "Checks pending";
+    default:
+      return status ? status.replace(/_/g, " ") : "No checks";
+  }
+}
+
+function checkSigClass(status: string): string {
+  switch (status.toUpperCase()) {
+    case "SUCCESS":
+      return "ok";
+    case "FAILURE":
+    case "ERROR":
+      return "bad";
+    case "PENDING":
+    case "EXPECTED":
+      return "warn";
+    default:
+      return "mute";
   }
 }
 
@@ -122,6 +169,20 @@ function reviewClass(decision: string): string {
       return "gh-pill-warn";
     default:
       return "gh-pill-muted";
+  }
+}
+
+function reviewSigClass(decision: string, needsMyReview: boolean): string {
+  if (needsMyReview) return "action";
+  switch (decision.toUpperCase()) {
+    case "APPROVED":
+      return "ok";
+    case "CHANGES_REQUESTED":
+      return "bad";
+    case "REVIEW_REQUIRED":
+      return "warn";
+    default:
+      return "mute";
   }
 }
 
@@ -192,9 +253,200 @@ function triageMapFromList(
   return map;
 }
 
-type PrRowProps = {
+type CompactPrRowProps = {
   pr: GithubPrSummary;
-  emphasizeNeedsReview: boolean;
+  authored: boolean;
+  inNeedsLane: boolean;
+  selected: boolean;
+  note: string;
+  triageStatus: GithubPrTriageStatus | null;
+  onSelect: () => void;
+  onClearNote: () => void;
+  onTriageChange: (
+    repoFullName: string,
+    prNumber: number,
+    status: GithubPrTriageStatus | null,
+  ) => void;
+};
+
+function CompactPrRow({
+  pr,
+  authored,
+  inNeedsLane,
+  selected,
+  note,
+  triageStatus,
+  onSelect,
+  onClearNote,
+  onTriageChange,
+}: CompactPrRowProps) {
+  const accent = repoAccent(pr.repoFullName);
+  const dimmed = triageStatus === "handled" || triageStatus === "complete";
+  const why = inNeedsLane
+    ? attentionWhy(pr, authored)
+    : waitingWhy(pr, authored);
+  const whyClass =
+    why === "Changes requested" || why === "Checks failing"
+      ? "block"
+      : why === "Awaiting review"
+        ? "wait"
+        : why
+          ? "action"
+          : "";
+
+  const setTriage = async (next: GithubPrTriageStatus | null) => {
+    try {
+      const saved = await api.setGithubPrTriage(
+        pr.repoFullName,
+        pr.number,
+        next ?? "",
+      );
+      const resolved =
+        saved?.status === "handled" || saved?.status === "complete"
+          ? saved.status
+          : null;
+      onTriageChange(pr.repoFullName, pr.number, resolved);
+    } catch {
+      // Context menu has no inline error surface; refresh will reconcile.
+    }
+  };
+
+  const onContextMenu = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const handled = triageStatus === "handled";
+    const complete = triageStatus === "complete";
+    const items = [
+      await CheckMenuItem.new({
+        id: "handled",
+        text: "Handled",
+        checked: handled,
+        action: () => {
+          void setTriage(handled ? null : "handled");
+        },
+      }),
+      await CheckMenuItem.new({
+        id: "complete",
+        text: "Complete",
+        checked: complete,
+        action: () => {
+          void setTriage(complete ? null : "complete");
+        },
+      }),
+      await MenuItem.new({
+        id: "open",
+        text: "Open on GitHub",
+        action: () => openUrl(pr.url),
+      }),
+    ];
+    const menu = await Menu.new({ items });
+    await menu.popup(new LogicalPosition(e.clientX, e.clientY));
+  };
+
+  const threadSig =
+    pr.unresolvedCommentCount > 0
+      ? { cls: "bad", label: `${pr.unresolvedCommentCount} threads` }
+      : { cls: "mute", label: "No threads" };
+
+  const reviewSigCls = reviewSigClass(pr.reviewDecision, pr.needsMyReview);
+  const reviewSigLabel = pr.needsMyReview
+    ? "Your turn"
+    : reviewLabel(pr.reviewDecision);
+
+  return (
+    <div
+      className={`gh-lane-row${inNeedsLane ? " gh-lane-row-needs" : ""}${selected ? " gh-lane-row-selected" : ""}${dimmed ? " gh-pr-dimmed" : ""}`}
+      style={{ ["--gh-accent" as string]: accent }}
+      role="button"
+      tabIndex={0}
+      aria-expanded={selected}
+      onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
+      onContextMenu={(e) => {
+        void onContextMenu(e);
+      }}
+    >
+      <span className="gh-lane-accent" aria-hidden />
+      <div className="gh-lane-body">
+        <div className="gh-lane-top">
+          <button
+            type="button"
+            className="gh-lane-title"
+            title="Open on GitHub"
+            onClick={(e) => {
+              e.stopPropagation();
+              openUrl(pr.url);
+            }}
+          >
+            {pr.title}
+          </button>
+          <span className="gh-lane-num mono muted">#{pr.number}</span>
+        </div>
+        <div className="gh-lane-sub">
+          <span
+            className={`gh-role-chip${authored ? " gh-role-mine" : " gh-role-review"}`}
+          >
+            {authored ? "Yours" : `by ${pr.authorLogin?.trim() || "unknown"}`}
+          </span>
+          <span className="gh-repo" style={{ color: accent }}>
+            {pr.repoFullName}
+          </span>
+          <span className="muted" title={fmtWhen(pr.createdAt)}>
+            {relativeAge(pr.createdAt)}
+          </span>
+          {why && (
+            <span className={`gh-why-chip${whyClass ? ` gh-why-${whyClass}` : ""}`}>
+              {why}
+            </span>
+          )}
+          {triageStatus === "handled" && (
+            <span className="gh-badge-triage">Handled</span>
+          )}
+          {triageStatus === "complete" && (
+            <span className="gh-badge-triage">Complete</span>
+          )}
+        </div>
+        {note.trim() && !selected && (
+          <div
+            className="gh-pr-note-strip"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <p className="gh-pr-note-text">{note}</p>
+            <button
+              type="button"
+              className="btn btn-ghost gh-pr-note-clear"
+              onClick={(e) => {
+                e.stopPropagation();
+                onClearNote();
+              }}
+            >
+              Clear
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="gh-lane-signals" aria-hidden>
+        <span className={`gh-sig gh-sig-${checkSigClass(pr.checkStatus)}`}>
+          {checkShortLabel(pr.checkStatus)}
+        </span>
+        <span className={`gh-sig gh-sig-${reviewSigCls}`}>{reviewSigLabel}</span>
+        <span className={`gh-sig gh-sig-${threadSig.cls}`}>
+          {threadSig.label}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+type PrDetailPaneProps = {
+  pr: GithubPrSummary;
+  authored: boolean;
   note: string;
   triageStatus: GithubPrTriageStatus | null;
   onNoteChange: (repoFullName: string, prNumber: number, note: string) => void;
@@ -205,18 +457,15 @@ type PrRowProps = {
   ) => void;
 };
 
-function PrRow({
+function PrDetailPane({
   pr,
-  emphasizeNeedsReview,
+  authored,
   note,
   triageStatus,
   onNoteChange,
   onTriageChange,
-}: PrRowProps) {
+}: PrDetailPaneProps) {
   const accent = repoAccent(pr.repoFullName);
-  const needs = emphasizeNeedsReview && pr.needsMyReview;
-  const dimmed = triageStatus === "handled" || triageStatus === "complete";
-  const [expanded, setExpanded] = useState(false);
   const [detail, setDetail] = useState<GithubPrDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -239,7 +488,6 @@ function PrRow({
   ].join("|");
 
   useEffect(() => {
-    if (!expanded) return;
     let cancelled = false;
     setDetailLoading(true);
     setDetailError(null);
@@ -260,7 +508,7 @@ function PrRow({
     return () => {
       cancelled = true;
     };
-  }, [expanded, pr.repoFullName, pr.number, prSyncKey]);
+  }, [pr.repoFullName, pr.number, prSyncKey]);
 
   const saveNote = async (value: string) => {
     setSavingNote(true);
@@ -280,11 +528,10 @@ function PrRow({
     setSavingTriage(true);
     setTriageError(null);
     try {
-      const statusArg = next ?? "";
       const saved = await api.setGithubPrTriage(
         pr.repoFullName,
         pr.number,
-        statusArg,
+        next ?? "",
       );
       const resolved =
         saved?.status === "handled" || saved?.status === "complete"
@@ -299,173 +546,144 @@ function PrRow({
   };
 
   return (
-    <div
-      className={`gh-pr-card${needs ? " gh-pr-needs" : ""}${expanded ? " gh-pr-expanded" : ""}${dimmed ? " gh-pr-dimmed" : ""}`}
+    <article
+      className="gh-focus-detail"
       style={{ ["--gh-accent" as string]: accent }}
     >
-      <div className="gh-pr-row-inner">
-        <span className="gh-pr-accent" aria-hidden />
-        <div className="gh-pr-main">
+      <div className="gh-focus-head">
+        <div className="gh-focus-eyebrow">
+          <span className="gh-repo" style={{ color: accent }}>
+            {pr.repoFullName}
+          </span>
+          <span className="mono muted">#{pr.number}</span>
+          <span
+            className={`gh-role-chip${authored ? " gh-role-mine" : " gh-role-review"}`}
+          >
+            {authored ? "Yours" : `by ${pr.authorLogin?.trim() || "unknown"}`}
+          </span>
+          <span className="muted" title={fmtWhen(pr.createdAt)}>
+            opened {relativeAge(pr.createdAt)}
+          </span>
+        </div>
+        <h3 className="gh-focus-title">{pr.title}</h3>
+        <div className="gh-focus-actions">
           <button
             type="button"
-            className="gh-pr-header"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((v) => !v)}
+            className="btn"
+            onClick={() => openUrl(pr.url)}
           >
-            <span className="gh-pr-title-row">
-              <span className="gh-pr-chevron" aria-hidden>
-                {expanded ? "▾" : "▸"}
-              </span>
-              <span className="gh-pr-title">{pr.title}</span>
-              <span className="gh-pr-num mono muted">#{pr.number}</span>
-            </span>
-            <span className="gh-pr-meta">
-              <span className="gh-repo" style={{ color: accent }}>
-                {pr.repoFullName}
-              </span>
-              <span className="muted">·</span>
-              <span className="muted" title={fmtWhen(pr.createdAt)}>
-                {relativeAge(pr.createdAt)}
-              </span>
-              {emphasizeNeedsReview && pr.authorLogin?.trim() ? (
-                <>
-                  <span className="muted">·</span>
-                  <span className="muted">by {pr.authorLogin.trim()}</span>
-                </>
-              ) : null}
-              {needs && <span className="gh-badge-needs">Needs your review</span>}
-              {triageStatus === "handled" && (
-                <span className="gh-badge-triage">Handled</span>
-              )}
-              {triageStatus === "complete" && (
-                <span className="gh-badge-triage">Complete</span>
-              )}
-            </span>
-            <span className="gh-pr-pills">
-              <span className={`gh-pill ${checkClass(pr.checkStatus)}`}>
-                {checkLabel(pr.checkStatus)}
-              </span>
-              <span className={`gh-pill ${reviewClass(pr.reviewDecision)}`}>
-                {reviewLabel(pr.reviewDecision)}
-              </span>
-              <span className="gh-pill gh-pill-muted">
-                {pr.unresolvedCommentCount === 0
-                  ? "No open threads"
-                  : `${pr.unresolvedCommentCount} unresolved`}
-              </span>
-              <span className="gh-pill gh-pill-muted">{pr.reviewsSummary}</span>
-            </span>
+            Open on GitHub
           </button>
+          <button
+            type="button"
+            className={`btn btn-ghost gh-pr-triage${triageStatus === "handled" ? " gh-pr-triage-active" : ""}`}
+            disabled={savingTriage}
+            aria-pressed={triageStatus === "handled"}
+            onClick={() =>
+              void setTriage(triageStatus === "handled" ? null : "handled")
+            }
+          >
+            Handled
+          </button>
+          <button
+            type="button"
+            className={`btn btn-ghost gh-pr-triage${triageStatus === "complete" ? " gh-pr-triage-active" : ""}`}
+            disabled={savingTriage}
+            aria-pressed={triageStatus === "complete"}
+            onClick={() =>
+              void setTriage(triageStatus === "complete" ? null : "complete")
+            }
+          >
+            Complete
+          </button>
+        </div>
+        {triageError && <p className="error-text">{triageError}</p>}
+      </div>
 
-          {note.trim() && !expanded && (
-            <div className="gh-pr-note-strip">
-              <p className="gh-pr-note-text">{note}</p>
-              <button
-                type="button"
-                className="btn btn-ghost gh-pr-note-clear"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void saveNote("");
-                }}
-                disabled={savingNote}
-              >
-                Clear
-              </button>
-            </div>
-          )}
-
-          <div className="gh-pr-actions">
-            <button
-              type="button"
-              className={`btn btn-ghost gh-pr-triage${triageStatus === "handled" ? " gh-pr-triage-active" : ""}`}
-              disabled={savingTriage}
-              aria-pressed={triageStatus === "handled"}
-              onClick={(e) => {
-                e.stopPropagation();
-                void setTriage(triageStatus === "handled" ? null : "handled");
-              }}
-            >
-              Handled
-            </button>
-            <button
-              type="button"
-              className={`btn btn-ghost gh-pr-triage${triageStatus === "complete" ? " gh-pr-triage-active" : ""}`}
-              disabled={savingTriage}
-              aria-pressed={triageStatus === "complete"}
-              onClick={(e) => {
-                e.stopPropagation();
-                void setTriage(triageStatus === "complete" ? null : "complete");
-              }}
-            >
-              Complete
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost gh-pr-open"
-              onClick={(e) => {
-                e.stopPropagation();
-                openUrl(pr.url);
-              }}
-            >
-              Open on GitHub
-            </button>
+      <div className="gh-focus-status-strip">
+        <div className="gh-focus-status-cell">
+          <div className="gh-focus-status-k">Checks</div>
+          <div className="gh-focus-status-v">
+            <span className={`gh-dot gh-dot-${checkSigClass(pr.checkStatus)}`} />
+            {checkLabel(pr.checkStatus)}
           </div>
-          {triageError && <p className="error-text gh-pr-triage-error">{triageError}</p>}
+        </div>
+        <div className="gh-focus-status-cell">
+          <div className="gh-focus-status-k">Your action</div>
+          <div className="gh-focus-status-v">
+            <span
+              className={`gh-dot gh-dot-${yourActionSigClass(pr, authored)}`}
+            />
+            {yourActionLabel(pr, authored, reviewLabel)}
+          </div>
+        </div>
+        <div className="gh-focus-status-cell">
+          <div className="gh-focus-status-k">Threads</div>
+          <div className="gh-focus-status-v">
+            <span
+              className={`gh-dot gh-dot-${pr.unresolvedCommentCount > 0 ? "bad" : "mute"}`}
+            />
+            {pr.unresolvedCommentCount === 0
+              ? "None open"
+              : `${pr.unresolvedCommentCount} unresolved`}
+          </div>
+        </div>
+        <div className="gh-focus-status-cell">
+          <div className="gh-focus-status-k">Reviews</div>
+          <div className="gh-focus-status-v">{pr.reviewsSummary || "—"}</div>
         </div>
       </div>
 
-      {expanded && (
-        <div className="gh-pr-detail">
-          {detailLoading && <p className="muted">Loading PR details…</p>}
-          {detailError && <p className="error-text">{detailError}</p>}
-          {detail && (
-            <>
-              <DetailChecks checks={detail.checks} />
-              <DetailReviews
-                reviews={detail.reviews}
-                pending={detail.pendingReviewers}
-              />
-              <DetailThreads threads={detail.openThreads} />
-              <DetailTimeline items={detail.timeline} />
-            </>
-          )}
-
-          <section className="gh-detail-section">
-            <h3 className="gh-detail-heading">Local note</h3>
-            <p className="muted gh-detail-hint">
-              Stored only in TimeTrove — not sent to GitHub.
-            </p>
-            <textarea
-              className="gh-pr-note-input"
-              rows={3}
-              value={draftNote}
-              onChange={(e) => setDraftNote(e.target.value)}
-              placeholder="Add a personal note about this PR…"
+      <div className="gh-focus-body">
+        {detailLoading && <p className="muted">Loading PR details…</p>}
+        {detailError && <p className="error-text">{detailError}</p>}
+        {detail && (
+          <>
+            <DetailReviews
+              reviews={detail.reviews}
+              pending={detail.pendingReviewers}
             />
-            <div className="gh-pr-note-actions">
+            <DetailChecks checks={detail.checks} />
+            <DetailThreads threads={detail.openThreads} />
+            <DetailTimeline items={detail.timeline} />
+          </>
+        )}
+
+        <section className="gh-detail-section gh-focus-note">
+          <h3 className="gh-detail-heading">Local note</h3>
+          <p className="muted gh-detail-hint">
+            Stored only in TimeTrove — not sent to GitHub.
+          </p>
+          <textarea
+            className="gh-pr-note-input"
+            rows={3}
+            value={draftNote}
+            onChange={(e) => setDraftNote(e.target.value)}
+            placeholder="Add a personal note about this PR…"
+          />
+          <div className="gh-pr-note-actions">
+            <button
+              type="button"
+              className="btn"
+              disabled={savingNote || draftNote.trim() === note.trim()}
+              onClick={() => void saveNote(draftNote)}
+            >
+              {savingNote ? "Saving…" : "Save"}
+            </button>
+            {(note.trim() || draftNote.trim()) && (
               <button
                 type="button"
-                className="btn"
-                disabled={savingNote || draftNote.trim() === note.trim()}
-                onClick={() => void saveNote(draftNote)}
+                className="btn btn-ghost"
+                disabled={savingNote}
+                onClick={() => void saveNote("")}
               >
-                {savingNote ? "Saving…" : "Save"}
+                Clear
               </button>
-              {(note.trim() || draftNote.trim()) && (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={savingNote}
-                  onClick={() => void saveNote("")}
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </section>
-        </div>
-      )}
-    </div>
+            )}
+          </div>
+        </section>
+      </div>
+    </article>
   );
 }
 
@@ -515,7 +733,10 @@ function DetailReviews({
               </span>
               <span className="gh-detail-primary">@{r.author}</span>
               {r.submittedAt ? (
-                <span className="muted gh-detail-secondary" title={fmtWhen(r.submittedAt)}>
+                <span
+                  className="muted gh-detail-secondary"
+                  title={fmtWhen(r.submittedAt)}
+                >
                   {relativeAge(r.submittedAt)}
                 </span>
               ) : null}
@@ -543,7 +764,10 @@ function DetailThreads({ threads }: { threads: GithubPrThread[] }) {
       ) : (
         <ul className="gh-detail-list">
           {threads.map((t, i) => (
-            <li key={`${t.path}-${t.line ?? "n"}-${i}`} className="gh-detail-thread">
+            <li
+              key={`${t.path}-${t.line ?? "n"}-${i}`}
+              className="gh-detail-thread"
+            >
               <div className="gh-detail-row">
                 <span className="gh-detail-primary">@{t.author}</span>
                 <span className="muted gh-detail-secondary mono">
@@ -569,7 +793,10 @@ function DetailTimeline({ items }: { items: GithubPrTimelineItem[] }) {
       ) : (
         <ol className="gh-timeline">
           {items.map((item, i) => (
-            <li key={`${item.kind}-${item.at}-${i}`} className="gh-timeline-item">
+            <li
+              key={`${item.kind}-${item.at}-${i}`}
+              className="gh-timeline-item"
+            >
               <span className="gh-timeline-dot" aria-hidden />
               <div className="gh-timeline-body">
                 <div className="gh-timeline-meta">
@@ -622,6 +849,34 @@ function CommitRow({ commit }: { commit: GithubCommitSummary }) {
   );
 }
 
+function Lane({
+  title,
+  count,
+  needs,
+  empty,
+  children,
+}: {
+  title: string;
+  count: number;
+  needs?: boolean;
+  empty: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={`gh-lane${needs ? " gh-lane-needs" : ""}`}>
+      <div className="gh-lane-head">
+        <h3>{title}</h3>
+        <span className="mono muted">{count}</span>
+      </div>
+      {count === 0 ? (
+        <p className="gh-lane-empty muted">{empty}</p>
+      ) : (
+        <div className="gh-lane-rows">{children}</div>
+      )}
+    </section>
+  );
+}
+
 export function GitHubPanel() {
   const [digest, setDigest] = useState<GithubActivityDigest | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -629,6 +884,7 @@ export function GitHubPanel() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
   const loadNotes = useCallback(async () => {
     try {
@@ -727,10 +983,56 @@ export function GitHubPanel() {
     });
   };
 
-  const authored = digest?.authoredPrs ?? [];
-  const review = digest?.reviewPrs ?? [];
+  const clearNote = async (repoFullName: string, prNumber: number) => {
+    try {
+      await api.setGithubPrNote(repoFullName, prNumber, "");
+      onNoteChange(repoFullName, prNumber, "");
+    } catch {
+      // Optional UX.
+    }
+  };
+
+  const authored = digest?.authoredPrs;
+  const review = digest?.reviewPrs;
   const commits = digest?.recentCommits ?? [];
-  const needsCount = review.filter((p) => p.needsMyReview).length;
+  const username = digest?.username ?? "";
+
+  const { needs, waiting, authoredKeys } = useMemo(
+    () => partitionLanes(authored ?? [], review ?? [], username),
+    [authored, review, username],
+  );
+
+  const expandedPr = useMemo(() => {
+    if (!expandedKey) return null;
+    return (
+      needs.find((p) => prKey(p.repoFullName, p.number) === expandedKey) ??
+      waiting.find((p) => prKey(p.repoFullName, p.number) === expandedKey) ??
+      null
+    );
+  }, [expandedKey, needs, waiting]);
+
+  const toggleExpand = (key: string) => {
+    setExpandedKey((prev) => (prev === key ? null : key));
+  };
+
+  const renderRow = (pr: GithubPrSummary, inNeedsLane: boolean) => {
+    const key = prKey(pr.repoFullName, pr.number);
+    const mine = isAuthored(pr, authoredKeys, username);
+    return (
+      <CompactPrRow
+        key={key}
+        pr={pr}
+        authored={mine}
+        inNeedsLane={inNeedsLane}
+        selected={expandedKey === key}
+        note={notes[key] ?? ""}
+        triageStatus={triage[key] ?? null}
+        onSelect={() => toggleExpand(key)}
+        onClearNote={() => void clearNote(pr.repoFullName, pr.number)}
+        onTriageChange={onTriageChange}
+      />
+    );
+  };
 
   return (
     <div className="github">
@@ -758,68 +1060,68 @@ export function GitHubPanel() {
         <p className="github-empty">Loading GitHub activity…</p>
       ) : (
         <>
-          <details className="github-section" open>
-            <summary className="github-section-summary">
-              PRs you opened
-              <span className="github-count mono muted">{authored.length}</span>
-            </summary>
-            {authored.length === 0 ? (
-              <p className="github-empty">No open pull requests authored by you.</p>
-            ) : (
-              <div className="github-list">
-                {authored.map((pr) => (
-                  <PrRow
-                    key={pr.url}
-                    pr={pr}
-                    emphasizeNeedsReview={false}
-                    note={notes[noteKey(pr.repoFullName, pr.number)] ?? ""}
-                    triageStatus={
-                      triage[noteKey(pr.repoFullName, pr.number)] ?? null
-                    }
-                    onNoteChange={onNoteChange}
-                    onTriageChange={onTriageChange}
-                  />
-                ))}
-              </div>
-            )}
-          </details>
+          <div className="gh-stats">
+            <div className={`gh-stat${needs.length > 0 ? " gh-stat-hot" : ""}`}>
+              <div className="gh-stat-n mono">{needs.length}</div>
+              <div className="gh-stat-l">Need you now</div>
+            </div>
+            <div className="gh-stat">
+              <div className="gh-stat-n mono">{waiting.length}</div>
+              <div className="gh-stat-l">Waiting on others</div>
+            </div>
+            <div className="gh-stat">
+              <div className="gh-stat-n mono">{authored?.length ?? 0}</div>
+              <div className="gh-stat-l">Your open PRs</div>
+            </div>
+            <div className="gh-stat">
+              <div className="gh-stat-n mono">{review?.length ?? 0}</div>
+              <div className="gh-stat-l">Review requests</div>
+            </div>
+          </div>
 
-          <details className="github-section" open>
-            <summary className="github-section-summary">
-              PRs to review
-              <span className="github-count mono muted">{review.length}</span>
-              {needsCount > 0 && (
-                <span className="github-needs-count">{needsCount} need you</span>
-              )}
-            </summary>
-            {review.length === 0 ? (
-              <p className="github-empty">No open pull requests awaiting you as reviewer.</p>
-            ) : (
-              <div className="github-list">
-                {review.map((pr) => (
-                  <PrRow
-                    key={pr.url}
-                    pr={pr}
-                    emphasizeNeedsReview
-                    note={notes[noteKey(pr.repoFullName, pr.number)] ?? ""}
-                    triageStatus={
-                      triage[noteKey(pr.repoFullName, pr.number)] ?? null
-                    }
-                    onNoteChange={onNoteChange}
-                    onTriageChange={onTriageChange}
-                  />
-                ))}
-              </div>
-            )}
-          </details>
+          <div className="gh-board">
+            <Lane
+              title="Needs you"
+              count={needs.length}
+              needs
+              empty="Nothing needs your attention."
+            >
+              {needs.map((pr) => renderRow(pr, true))}
+            </Lane>
+            <Lane
+              title="Waiting on others"
+              count={waiting.length}
+              empty="No PRs waiting on others."
+            >
+              {waiting.map((pr) => renderRow(pr, false))}
+            </Lane>
+          </div>
 
-          <details className="github-section" open>
-            <summary className="github-section-summary">
+          {expandedPr && (
+            <PrDetailPane
+              pr={expandedPr}
+              authored={isAuthored(expandedPr, authoredKeys, username)}
+              note={
+                notes[prKey(expandedPr.repoFullName, expandedPr.number)] ?? ""
+              }
+              triageStatus={
+                triage[prKey(expandedPr.repoFullName, expandedPr.number)] ??
+                null
+              }
+              onNoteChange={onNoteChange}
+              onTriageChange={onTriageChange}
+            />
+          )}
+
+          <details className="gh-commits">
+            <summary>
               Recent commits
-              <span className="github-count mono muted">{commits.length}</span>
+              <span className="mono muted">{commits.length}</span>
             </summary>
             {commits.length === 0 ? (
-              <p className="github-empty">No recent commits found for your account.</p>
+              <p className="github-empty">
+                No recent commits found for your account.
+              </p>
             ) : (
               <div className="github-list">
                 {commits.map((c) => (
