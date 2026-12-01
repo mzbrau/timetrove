@@ -129,6 +129,10 @@ pub fn run() {
                     WindowEvent::Focused(_) | WindowEvent::Moved(_) => {
                         reassert_tracker_topmost_if_enabled(&app_close, &eng_close);
                     }
+                    // Re-apply fixed logical size after DPI / resolution / OS-driven resize.
+                    WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Resized(_) => {
+                        apply_tracker_size(&app_close, &eng_close);
+                    }
                     _ => {}
                 }
             });

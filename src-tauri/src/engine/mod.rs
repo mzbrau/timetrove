@@ -1024,64 +1024,112 @@ pub fn position_tracker(window: &WebviewWindow, width: f64) {
     }
 }
 
+/// Keep the right edge fixed when width changes, then clamp into the logical work area.
+fn tracker_size_geometry(
+    old_width: f64,
+    new_width: f64,
+    logical_x: f64,
+    logical_y: f64,
+    work_x: f64,
+    work_y: f64,
+    work_w: f64,
+    work_h: f64,
+) -> (f64, f64) {
+    const MARGIN: f64 = 4.0;
+    let x = logical_x + old_width - new_width;
+    let min_x = work_x + MARGIN;
+    let max_x = (work_x + work_w - new_width - MARGIN).max(min_x);
+    let min_y = work_y + MARGIN;
+    let max_y = (work_y + work_h - TRACKER_HEIGHT - MARGIN).max(min_y);
+    (x.clamp(min_x, max_x), logical_y.clamp(min_y, max_y))
+}
+
+fn logical_size_matches(current_w: f64, current_h: f64, target_w: f64, target_h: f64) -> bool {
+    const EPSILON: f64 = 0.5;
+    (current_w - target_w).abs() < EPSILON && (current_h - target_h).abs() < EPSILON
+}
+
 /// Resize tracker chrome for current settings without re-docking (preserves user drag).
 /// Preserves the right edge when growing/shrinking, then clamps into the monitor work area.
+/// Safe to call from ScaleFactorChanged / Resized — early-outs when already at target size.
 pub fn apply_tracker_size(app: &AppHandle, engine: &Engine) {
     let Some(w) = app.get_webview_window("tracker") else {
         return;
     };
     let new_width = tracker_width_for(engine.db());
-    let scale = w.scale_factor().unwrap_or(1.0);
 
-    let old_width = w
+    let monitor = w
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| w.primary_monitor().ok().flatten());
+
+    let scale = monitor
+        .as_ref()
+        .map(|m| m.scale_factor())
+        .or_else(|| w.scale_factor().ok())
+        .unwrap_or(1.0);
+
+    let (old_width, old_height) = w
         .outer_size()
         .ok()
-        .map(|s| s.width as f64 / scale)
-        .unwrap_or(TRACKER_WIDTH);
+        .map(|s| (s.width as f64 / scale, s.height as f64 / scale))
+        .unwrap_or((TRACKER_WIDTH, TRACKER_HEIGHT));
 
-    let (mut x, y) = match w.outer_position() {
-        Ok(pos) => {
-            let lx = pos.x as f64 / scale;
-            let ly = pos.y as f64 / scale;
-            // Keep the right edge fixed so a right-docked bar does not clip offscreen.
-            (lx + old_width - new_width, ly)
-        }
-        Err(_) => {
+    let size_ok = logical_size_matches(old_width, old_height, new_width, TRACKER_HEIGHT);
+
+    let Ok(pos) = w.outer_position() else {
+        if !size_ok {
             let _ = w.set_size(tauri::Size::Logical(tauri::LogicalSize {
                 width: new_width,
                 height: TRACKER_HEIGHT,
             }));
-            return;
         }
+        return;
     };
 
-    if let Ok(Some(monitor)) = w.current_monitor() {
-        let mon_scale = monitor.scale_factor();
-        let work = monitor.work_area();
-        let work_x = work.position.x as f64 / mon_scale;
-        let work_y = work.position.y as f64 / mon_scale;
-        let work_w = work.size.width as f64 / mon_scale;
-        let work_h = work.size.height as f64 / mon_scale;
-        const MARGIN: f64 = 4.0;
-        let min_x = work_x + MARGIN;
-        let max_x = (work_x + work_w - new_width - MARGIN).max(min_x);
-        let min_y = work_y + MARGIN;
-        let max_y = (work_y + work_h - TRACKER_HEIGHT - MARGIN).max(min_y);
-        x = x.clamp(min_x, max_x);
-        let y = y.clamp(min_y, max_y);
+    let lx = pos.x as f64 / scale;
+    let ly = pos.y as f64 / scale;
+
+    let Some(monitor) = monitor else {
+        if !size_ok {
+            let _ = w.set_size(tauri::Size::Logical(tauri::LogicalSize {
+                width: new_width,
+                height: TRACKER_HEIGHT,
+            }));
+            let _ = w.set_position(tauri::Position::Logical(tauri::LogicalPosition {
+                x: lx + old_width - new_width,
+                y: ly,
+            }));
+        }
+        return;
+    };
+
+    let work = monitor.work_area();
+    let work_x = work.position.x as f64 / scale;
+    let work_y = work.position.y as f64 / scale;
+    let work_w = work.size.width as f64 / scale;
+    let work_h = work.size.height as f64 / scale;
+    let (x, y) = tracker_size_geometry(
+        old_width, new_width, lx, ly, work_x, work_y, work_w, work_h,
+    );
+
+    const POS_EPSILON: f64 = 0.5;
+    let pos_ok = (x - lx).abs() < POS_EPSILON && (y - ly).abs() < POS_EPSILON;
+    if size_ok && pos_ok {
+        return;
+    }
+
+    // Skip set_size when already correct to avoid Resized → apply → Resized loops.
+    if !size_ok {
         let _ = w.set_size(tauri::Size::Logical(tauri::LogicalSize {
             width: new_width,
             height: TRACKER_HEIGHT,
         }));
-        let _ = w.set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
-        return;
     }
-
-    let _ = w.set_size(tauri::Size::Logical(tauri::LogicalSize {
-        width: new_width,
-        height: TRACKER_HEIGHT,
-    }));
-    let _ = w.set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
+    if !pos_ok {
+        let _ = w.set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
+    }
 }
 
 /// Dock just inside the work area above/beside the taskbar, left of the system tray.
@@ -1147,6 +1195,32 @@ mod tests {
     use crate::db::Db;
     use crate::test_support::test_db;
     use chrono::{Duration, Local};
+
+    #[test]
+    fn tracker_size_geometry_preserves_right_edge_and_clamps() {
+        // Work area: 0,0 → 1000×800; bar was 390 wide at x=600 → right edge 990.
+        // Shrinking to 310 should keep right edge: x = 600 + 390 - 310 = 680.
+        let (x, y) = tracker_size_geometry(390.0, 310.0, 600.0, 100.0, 0.0, 0.0, 1000.0, 800.0);
+        assert!((x - 680.0).abs() < 0.01);
+        assert!((y - 100.0).abs() < 0.01);
+
+        // Off the right: x would be 900 with width 310 → clamp to 1000 - 310 - 4 = 686.
+        let (x, y) = tracker_size_geometry(310.0, 310.0, 900.0, -50.0, 0.0, 0.0, 1000.0, 800.0);
+        assert!((x - 686.0).abs() < 0.01);
+        assert!((y - 4.0).abs() < 0.01); // clamped up from -50
+
+        // Tiny work area: max_x collapses to min_x.
+        let (x, _) = tracker_size_geometry(310.0, 310.0, 0.0, 0.0, 0.0, 0.0, 200.0, 100.0);
+        assert!((x - 4.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn logical_size_matches_epsilon() {
+        assert!(logical_size_matches(310.0, 40.0, 310.0, 40.0));
+        assert!(logical_size_matches(310.2, 40.1, 310.0, 40.0));
+        assert!(!logical_size_matches(390.0, 40.0, 310.0, 40.0));
+        assert!(!logical_size_matches(310.0, 60.0, 310.0, 40.0));
+    }
 
     fn make_task(db: &Db, name: &str) -> Task {
         db.create_task(CreateTaskInput {
