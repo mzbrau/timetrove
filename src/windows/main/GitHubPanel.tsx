@@ -362,6 +362,7 @@ function CompactPrRow({
       aria-expanded={selected}
       onClick={onSelect}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onSelect();
@@ -1099,6 +1100,7 @@ export function GitHubPanel() {
 
           {expandedPr && (
             <PrDetailPane
+              key={prKey(expandedPr.repoFullName, expandedPr.number)}
               pr={expandedPr}
               authored={isAuthored(expandedPr, authoredKeys, username)}
               note={

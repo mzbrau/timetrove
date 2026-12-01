@@ -2300,6 +2300,7 @@ button.linkish:disabled {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   min-width: 0;
 }
 
@@ -2569,6 +2570,7 @@ button.linkish:disabled {
   border-radius: var(--radius);
   background: var(--bg-elevated);
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .gh-commits > summary {
